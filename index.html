@@ -38,11 +38,12 @@ main{padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0;min-he
 #stage{position:relative;width:100%;aspect-ratio:16/9;max-height:calc(100vh - 190px);margin:0 auto;background:#000;border-radius:12px;overflow:hidden}
 #box{display:flex;flex-direction:column;gap:12px;min-width:0}
 #stageWrap{display:flex;justify-content:center}
-/* 전체화면 */
-#box:fullscreen{background:#000;gap:0;justify-content:center}
-#box:fullscreen #stageWrap{flex:1;min-height:0}
-#box:fullscreen #stage{max-height:none;width:100%;height:100%;aspect-ratio:auto;border-radius:0}
-#box:fullscreen .controls{border-radius:0;border-width:1px 0 0}
+/* 전체화면 (지원 안 되는 환경에서는 .pfs 로 창 전체를 덮음) */
+#box.pfs{position:fixed;inset:0;z-index:100}
+#box:fullscreen,#box.pfs{background:#000;gap:0;justify-content:center}
+#box:fullscreen #stageWrap,#box.pfs #stageWrap{flex:1;min-height:0}
+#box:fullscreen #stage,#box.pfs #stage{max-height:none;width:100%;height:100%;aspect-ratio:auto;border-radius:0}
+#box:fullscreen .controls,#box.pfs .controls{border-radius:0;border-width:1px 0 0}
 /* 영화관 모드 */
 #app.theater{grid-template-columns:1fr;grid-template-rows:auto auto auto;height:auto;min-height:100%}
 #app.theater main{padding:0 0 14px}
@@ -332,6 +333,7 @@ aside{border-left:1px solid var(--line);background:var(--panel);display:flex;fle
     if (player.isMuted()) { player.unMute(); $('btnMute').textContent = '🔊'; } else { player.mute(); $('btnMute').textContent = '🔇'; }
   };
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && box.classList.contains('pfs')) { box.classList.remove('pfs'); fsChange(); return; }
     if (/INPUT|TEXTAREA/.test(document.activeElement.tagName) && document.activeElement.type !== 'range') return;
     if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
     else if (e.key === 'ArrowLeft') seekBy(-5);
@@ -343,16 +345,19 @@ aside{border-left:1px solid var(--line);background:var(--panel);display:flex;fle
   /* ---------- 전체화면 / 영화관 모드 ---------- */
   const box = $('box');
   const fsReq = box.requestFullscreen || box.webkitRequestFullscreen;
+  const nativeFs = () => document.fullscreenElement || document.webkitFullscreenElement;
+  const isFs = () => !!nativeFs() || box.classList.contains('pfs');
+  const fsChange = () => { $('btnFs').textContent = isFs() ? '🗗' : '⛶'; $('btnFs').classList.toggle('on', isFs()); };
   function toggleFs() {
-    if (!fsReq) return;
-    try {
-      if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
-      else fsReq.call(box);
-    } catch {}
+    if (isFs()) {
+      if (nativeFs()) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch {} }
+      box.classList.remove('pfs'); fsChange(); return;
+    }
+    const fallback = () => { box.classList.add('pfs'); fsChange(); };
+    if (!fsReq) return fallback();
+    try { const p = fsReq.call(box); if (p && p.catch) p.catch(fallback); } catch { fallback(); }
   }
-  if (!fsReq) $('btnFs').style.display = 'none';
   $('btnFs').onclick = toggleFs;
-  const fsChange = () => { $('btnFs').textContent = (document.fullscreenElement || document.webkitFullscreenElement) ? '🗗' : '⛶'; };
   document.addEventListener('fullscreenchange', fsChange);
   document.addEventListener('webkitfullscreenchange', fsChange);
   function setTheater(on) {
