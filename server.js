@@ -24,7 +24,7 @@ const rooms = new Map();
 
 function getRoom(code) {
   if (!rooms.has(code)) {
-    rooms.set(code, { videoId: null, playing: false, pos: 0, at: Date.now(), queue: [], members: new Map(), seq: 0 });
+    rooms.set(code, { videoId: null, playing: false, pos: 0, at: Date.now(), queue: [], chat: [], members: new Map(), seq: 0 });
   }
   return rooms.get(code);
 }
@@ -72,7 +72,7 @@ wss.on('connection', (ws) => {
       const color = COLORS.find((c) => !used.has(c)) || COLORS[0];
       me = { id: ++room.seq + '-' + Math.random().toString(36).slice(2, 6), name: String(m.name || '손님').slice(0, 12), color };
       room.members.set(ws, me);
-      send(ws, { t: 'welcome', you: me, state: snapshot(room) });
+      send(ws, { t: 'welcome', you: me, state: snapshot(room), chat: room.chat });
       broadcast(room, { t: 'state', state: snapshot(room), by: me, what: '입장' }, ws);
       return;
     }
@@ -102,6 +102,17 @@ wss.on('connection', (ws) => {
         // 여러 명이 동시에 보내도 한 번만 처리
         if (m.videoId === r.videoId && r.playing) { loadNext(r); pushState(r, null, '다음 영상'); }
         break;
+      case 'chat': {
+        const text = String(m.text || '').trim().slice(0, 300);
+        const now = Date.now();
+        if (!text || now - (me.lastChat || 0) < 300) break; // 도배 방지
+        me.lastChat = now;
+        const msg = { id: me.id, name: me.name, color: me.color, text, at: now };
+        r.chat.push(msg);
+        if (r.chat.length > 60) r.chat.shift();
+        broadcast(r, { t: 'chat', msg });
+        break;
+      }
       case 'cursor':
         broadcast(r, { t: 'cursor', id: me.id, x: m.x, y: m.y }, ws); break;
       case 'ping': send(ws, { t: 'pong', state: snapshot(r) }); break;
