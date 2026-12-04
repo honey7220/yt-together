@@ -1,0 +1,9 @@
+{
+  "name": "yt-together",
+  "version": "1.0.0",
+  "description": "4명이 한 화면에서 같이 조작하는 유튜브 시청 방",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" },
+  "dependencies": { "ws": "^8.18.0" }
+}
