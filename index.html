@@ -36,7 +36,23 @@ header .sp{flex:1}
 #conn.bad{color:#ff8a8a}
 main{padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0;min-height:0}
 #stage{position:relative;width:100%;aspect-ratio:16/9;max-height:calc(100vh - 190px);margin:0 auto;background:#000;border-radius:12px;overflow:hidden}
+#box{display:flex;flex-direction:column;gap:12px;min-width:0}
 #stageWrap{display:flex;justify-content:center}
+/* 전체화면 */
+#box:fullscreen{background:#000;gap:0;justify-content:center}
+#box:fullscreen #stageWrap{flex:1;min-height:0}
+#box:fullscreen #stage{max-height:none;width:100%;height:100%;aspect-ratio:auto;border-radius:0}
+#box:fullscreen .controls{border-radius:0;border-width:1px 0 0}
+/* 영화관 모드 */
+#app.theater{grid-template-columns:1fr;grid-template-rows:auto auto auto;height:auto;min-height:100%}
+#app.theater main{padding:0 0 14px}
+#app.theater #stage{max-height:none;width:min(100%,calc((100vh - 150px) * 16 / 9));border-radius:0}
+#app.theater #stageWrap{background:#000}
+#app.theater .controls,#app.theater .add{margin:0 16px}
+#app.theater aside{border-left:0;border-top:1px solid var(--line);display:grid;grid-template-columns:230px 1fr 1.3fr;height:300px}
+#app.theater aside>*{min-height:0;border-bottom:0}
+#app.theater #chat{border-top:0;border-left:1px solid var(--line)}
+#app.theater #qWrap{border-left:1px solid var(--line)}
 #player,#player iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
 #shield{position:absolute;inset:0;z-index:2;cursor:pointer}
 #empty{position:absolute;inset:0;z-index:1;display:grid;place-items:center;text-align:center;color:var(--mute);padding:20px;line-height:1.7}
@@ -48,8 +64,9 @@ main{padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0;min-he
 .t{background:rgba(15,17,21,.85);border-left:3px solid var(--accent);padding:6px 10px;border-radius:6px;font-size:13px;animation:fade 3.2s forwards}
 @keyframes fade{0%{opacity:0;transform:translateY(6px)}8%{opacity:1;transform:none}80%{opacity:1}100%{opacity:0}}
 
-.controls{display:flex;align-items:center;gap:12px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px}
-.ic{background:var(--panel2);border:1px solid var(--line);border-radius:10px;width:42px;height:42px;font-size:17px;flex:none}
+.controls{display:flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+.ic{background:var(--panel2);border:1px solid var(--line);border-radius:10px;width:38px;height:38px;font-size:16px;flex:none}
+.ic.on{background:var(--accent);border-color:var(--accent)}
 .ic:hover{background:#2a2f3b}
 #time{font-variant-numeric:tabular-nums;font-size:13px;color:var(--mute);min-width:96px;text-align:center}
 input[type=range]{accent-color:var(--accent);height:4px;cursor:pointer}
@@ -76,8 +93,15 @@ aside{border-left:1px solid var(--line);background:var(--panel);display:flex;fle
 #chatForm .field{flex:1;min-width:0;padding:9px 10px;font-size:13px}
 #chatForm .btn{padding:9px 12px;font-size:13px}
 #qWrap h3{margin:0 0 10px;font-size:13px;color:var(--mute);font-weight:600;display:flex;align-items:center;justify-content:space-between}
-.q{display:flex;gap:10px;align-items:center;background:var(--panel2);border-radius:10px;padding:8px;margin-bottom:8px}
-.q img{width:80px;aspect-ratio:16/9;object-fit:cover;border-radius:6px;background:#000;flex:none}
+.q{display:flex;gap:8px;align-items:center;background:var(--panel2);border-radius:10px;padding:8px 6px 8px 4px;margin-bottom:8px;border:2px solid transparent}
+.q.drag{opacity:.4}
+.q.over{border-color:var(--accent)}
+.grip{cursor:grab;color:var(--mute);font-size:14px;letter-spacing:-2px;user-select:none;padding:0 2px}
+.acts{display:flex;flex-direction:column;flex:none}
+.acts button{padding:0 6px;font-size:10px;line-height:15px}
+.acts button:disabled{opacity:.25;cursor:default}
+.q .rm{align-self:center}
+.q img{width:68px;aspect-ratio:16/9;object-fit:cover;border-radius:6px;background:#000;flex:none}
 .q .meta{min-width:0;flex:1}
 .q .ti{font-size:13px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .q .by{font-size:11px;color:var(--mute);margin-top:2px}
@@ -91,6 +115,7 @@ aside{border-left:1px solid var(--line);background:var(--panel);display:flex;fle
   #chat{min-height:320px}
   #stage{max-height:none}
   #vol{display:none}
+  #btnTheater{display:none}
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
@@ -120,6 +145,7 @@ aside{border-left:1px solid var(--line);background:var(--panel);display:flex;fle
   </header>
 
   <main>
+    <div id="box">
     <div id="stageWrap">
       <div id="stage">
         <div id="player"></div>
@@ -139,6 +165,9 @@ aside{border-left:1px solid var(--line);background:var(--panel);display:flex;fle
       <button id="btnNext" class="ic" title="다음 영상">⏭</button>
       <button id="btnMute" class="ic" title="내 소리만 켜기/끄기">🔊</button>
       <input id="vol" type="range" min="0" max="100" value="80" aria-label="내 볼륨">
+      <button id="btnTheater" class="ic" title="영화관 모드 (T)">▭</button>
+      <button id="btnFs" class="ic" title="전체화면 (F)">⛶</button>
+    </div>
     </div>
 
     <form class="add" id="addForm">
@@ -154,7 +183,7 @@ aside{border-left:1px solid var(--line);background:var(--panel);display:flex;fle
       <div id="members"></div>
     </div>
     <div id="qWrap">
-      <h3>다음 영상 대기열</h3>
+      <h3>다음 영상 대기열 <span style="font-weight:400;font-size:11px">드래그 또는 ▲▼로 순서 변경</span></h3>
       <div id="queue"></div>
     </div>
     <div id="chat">
@@ -307,7 +336,33 @@ aside{border-left:1px solid var(--line);background:var(--panel);display:flex;fle
     if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
     else if (e.key === 'ArrowLeft') seekBy(-5);
     else if (e.key === 'ArrowRight') seekBy(5);
+    else if (e.key === 'f' || e.key === 'F') toggleFs();
+    else if (e.key === 't' || e.key === 'T') $('btnTheater').click();
   });
+
+  /* ---------- 전체화면 / 영화관 모드 ---------- */
+  const box = $('box');
+  const fsReq = box.requestFullscreen || box.webkitRequestFullscreen;
+  function toggleFs() {
+    if (!fsReq) return;
+    try {
+      if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      else fsReq.call(box);
+    } catch {}
+  }
+  if (!fsReq) $('btnFs').style.display = 'none';
+  $('btnFs').onclick = toggleFs;
+  const fsChange = () => { $('btnFs').textContent = (document.fullscreenElement || document.webkitFullscreenElement) ? '🗗' : '⛶'; };
+  document.addEventListener('fullscreenchange', fsChange);
+  document.addEventListener('webkitfullscreenchange', fsChange);
+  function setTheater(on) {
+    $('app').classList.toggle('theater', on);
+    $('btnTheater').classList.toggle('on', on);
+    try { localStorage.setItem('yt-theater', on ? '1' : '0'); } catch {}
+  }
+  $('btnTheater').onclick = () => setTheater(!$('app').classList.contains('theater'));
+  try { if (localStorage.getItem('yt-theater') === '1') setTheater(true); } catch {}
+  document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('.ic'); if (b) b.blur(); });
 
   async function addVideo(mode) {
     const id = parseId($('url').value);
@@ -358,18 +413,39 @@ aside{border-left:1px solid var(--line);background:var(--panel);display:flex;fle
     $('memCount').textContent = state.members.length + '/4';
     for (const id of [...cursorEls.keys()]) if (!peers.has(id)) dropCursor(id);
   }
+  let dragQid = null;
   function renderQueue() {
     const box = $('queue'); box.textContent = '';
     if (!state.queue.length) { const n = document.createElement('div'); n.className = 'none'; n.textContent = '대기열이 비어 있어요.'; box.append(n); return; }
-    state.queue.forEach((q) => {
-      const row = document.createElement('div'); row.className = 'q';
-      const img = document.createElement('img'); img.src = `https://i.ytimg.com/vi/${q.videoId}/mqdefault.jpg`; img.alt = '';
+    const last = state.queue.length - 1;
+    state.queue.forEach((q, idx) => {
+      const row = document.createElement('div'); row.className = 'q'; row.draggable = true;
+      row.addEventListener('dragstart', (e) => {
+        dragQid = q.qid; row.classList.add('drag');
+        try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', q.qid); } catch {}
+      });
+      row.addEventListener('dragend', () => { dragQid = null; row.classList.remove('drag'); box.querySelectorAll('.over').forEach((x) => x.classList.remove('over')); });
+      row.addEventListener('dragover', (e) => { if (!dragQid) return; e.preventDefault(); row.classList.add('over'); });
+      row.addEventListener('dragleave', () => row.classList.remove('over'));
+      row.addEventListener('drop', (e) => {
+        e.preventDefault(); row.classList.remove('over');
+        if (dragQid && dragQid !== q.qid) send({ t: 'reorder', qid: dragQid, to: idx });
+        dragQid = null;
+      });
+      const grip = document.createElement('span'); grip.className = 'grip'; grip.textContent = '⋮⋮'; grip.title = '드래그해서 순서 변경';
+      const img = document.createElement('img'); img.src = `https://i.ytimg.com/vi/${q.videoId}/mqdefault.jpg`; img.alt = ''; img.draggable = false;
       const meta = document.createElement('div'); meta.className = 'meta';
       const ti = document.createElement('div'); ti.className = 'ti'; ti.textContent = q.title || q.videoId;
       const by = document.createElement('div'); by.className = 'by'; by.textContent = q.by + ' 님이 추가';
       meta.append(ti, by);
-      const x = document.createElement('button'); x.textContent = '✕'; x.title = '삭제'; x.onclick = () => send({ t: 'dequeue', qid: q.qid });
-      row.append(img, meta, x); box.append(row);
+      const acts = document.createElement('div'); acts.className = 'acts';
+      const up = document.createElement('button'); up.textContent = '▲'; up.title = '위로'; up.disabled = idx === 0;
+      up.onclick = () => send({ t: 'reorder', qid: q.qid, to: idx - 1 });
+      const dn = document.createElement('button'); dn.textContent = '▼'; dn.title = '아래로'; dn.disabled = idx === last;
+      dn.onclick = () => send({ t: 'reorder', qid: q.qid, to: idx + 1 });
+      acts.append(up, dn);
+      const x = document.createElement('button'); x.className = 'rm'; x.textContent = '✕'; x.title = '삭제'; x.onclick = () => send({ t: 'dequeue', qid: q.qid });
+      row.append(grip, img, meta, acts, x); box.append(row);
     });
   }
   function toast(by, what) {

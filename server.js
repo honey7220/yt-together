@@ -97,6 +97,15 @@ wss.on('connection', (ws) => {
         pushState(r, me, '대기열 추가'); break;
       }
       case 'dequeue': r.queue = r.queue.filter((q) => q.qid !== m.qid); pushState(r, me, '대기열 삭제'); break;
+      case 'reorder': {
+        const i = r.queue.findIndex((q) => q.qid === m.qid);
+        if (i < 0) break;
+        const to = Math.min(Math.max(parseInt(m.to, 10) || 0, 0), r.queue.length - 1);
+        if (to === i) break;
+        const [item] = r.queue.splice(i, 1);
+        r.queue.splice(to, 0, item);
+        pushState(r, me, '대기열 순서 변경'); break;
+      }
       case 'next': loadNext(r); pushState(r, me, '다음 영상'); break;
       case 'ended':
         // 여러 명이 동시에 보내도 한 번만 처리
