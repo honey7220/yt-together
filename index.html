@@ -80,7 +80,18 @@ aside{border-left:1px solid var(--line);background:var(--panel);display:flex;fle
 .sec{padding:14px 16px;border-bottom:1px solid var(--line)}
 .sec h3{margin:0 0 10px;font-size:13px;color:var(--mute);font-weight:600}
 #members{display:flex;flex-direction:column;gap:8px}
-.mem{display:flex;align-items:center;gap:10px;font-size:14px}
+.mem{display:flex;align-items:center;gap:8px;font-size:14px;flex-wrap:wrap}
+.badge{font-size:12px}
+.mods{margin-left:auto;display:flex;gap:4px}
+.mods button{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:2px 6px;font-size:12px;line-height:18px}
+.mods button:hover{border-color:#4b5365}
+.mods button.warn{background:var(--accent);border-color:var(--accent);font-weight:600}
+#modeBox{margin-top:10px;font-size:12px;color:var(--mute)}
+#modeBox button{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:5px 10px;font-size:12px}
+#modeBox button.on{border-color:var(--accent);color:#fff}
+.m.sys{color:var(--mute);font-size:12px}
+.controls .off,.add .off{opacity:.4;pointer-events:none}
+#shield.off{cursor:not-allowed}
 .dot{width:10px;height:10px;border-radius:50%;flex:none}
 .me{color:var(--mute);font-size:12px}
 #qWrap{flex:1 1 0;min-height:120px;overflow:auto;padding:14px 16px}
@@ -182,6 +193,7 @@ aside{border-left:1px solid var(--line);background:var(--panel);display:flex;fle
     <div class="sec">
       <h3>접속자 <span id="memCount"></span></h3>
       <div id="members"></div>
+      <div id="modeBox"></div>
     </div>
     <div id="qWrap">
       <h3>다음 영상 대기열 <span style="font-weight:400;font-size:11px">드래그 또는 ▲▼로 순서 변경</span></h3>
@@ -223,6 +235,14 @@ aside{border-left:1px solid var(--line);background:var(--panel);display:flex;fle
   $('enter').onclick = enter;
   [$('name'), $('code')].forEach((el) => el.addEventListener('keydown', (e) => { if (e.key === 'Enter') enter(); }));
 
+  const sessionTok = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  function getToken() {
+    try {
+      let t = localStorage.getItem('yt-token');
+      if (!t) { t = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : sessionTok; localStorage.setItem('yt-token', t); }
+      return t;
+    } catch { return sessionTok; }
+  }
   let ws, me = null, roomCode = '', state = null, ytReady = false, player = null, curVideo = null;
   const peers = new Map(); // id -> {name,color}
   const cursorEls = new Map();
@@ -268,7 +288,7 @@ aside{border-left:1px solid var(--line);background:var(--panel);display:flex;fle
   function connect(name) {
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     ws = new WebSocket(`${proto}://${location.host}`);
-    ws.onopen = () => { $('conn').textContent = '연결됨'; $('conn').classList.remove('bad'); ws.send(JSON.stringify({ t: 'join', room: roomCode, name })); };
+    ws.onopen = () => { $('conn').textContent = '연결됨'; $('conn').classList.remove('bad'); ws.send(JSON.stringify({ t: 'join', room: roomCode, name, token: getToken() })); };
     ws.onclose = () => {
       $('conn').textContent = '연결 끊김 · 다시 연결 중…'; $('conn').classList.add('bad');
       setTimeout(() => connect(name), 1500);
@@ -277,7 +297,13 @@ aside{border-left:1px solid var(--line);background:var(--panel);display:flex;fle
       const m = JSON.parse(ev.data);
       if (m.t === 'welcome') { me = m.you; handleState(m.state, null, null, true); $('msgs').textContent = ''; (m.chat || []).forEach((c) => addChat(c, true)); }
       else if (m.t === 'state') handleState(m.state, m.by, m.what);
-      else if (m.t === 'pong') applyState(m.state, false);
+      else if (m.t === 'pong') { applyState(m.state, false); applyPerms(); }
+      else if (m.t === 'denied') toast({ name: '알림', color: '#ff8a8a' }, m.msg);
+      else if (m.t === 'kicked') {
+        ws.onclose = null; ws.close();
+        $('app').classList.add('hidden'); $('join').classList.remove('hidden');
+        $('joinErr').textContent = m.msg;
+      }
       else if (m.t === 'chat') addChat(m.msg);
       else if (m.t === 'cursor') moveCursor(m);
       else if (m.t === 'cursor-gone') dropCursor(m.id);
@@ -293,7 +319,7 @@ aside{border-left:1px solid var(--line);background:var(--panel);display:flex;fle
   function handleState(s, by, what, first) {
     const prev = state;
     state = s;
-    renderMembers(); renderQueue();
+    renderMembers(); renderQueue(); applyPerms();
     if (by && what && me && by.id !== me.id) toast(by, what);
     else if (by && what && what !== '입장' && what !== '퇴장') toast(by, what);
     applyState(s, what === '탐색' || what === '영상 재생' || what === '다음 영상' || first);
@@ -322,7 +348,7 @@ aside{border-left:1px solid var(--line);background:var(--panel);display:flex;fle
   /* ---------- 컨트롤 ---------- */
   const pos = () => (ytReady && player.getCurrentTime ? player.getCurrentTime() : 0);
   const dur = () => (ytReady && player.getDuration ? player.getDuration() : 0);
-  const togglePlay = () => { if (!state || !state.videoId) return; send({ t: state.playing ? 'pause' : 'play', pos: pos() }); };
+  const togglePlay = () => { if (!state || !state.videoId) return; if (!canCtl()) { toast({ name: '알림', color: '#ff8a8a' }, state.controlMode === 'host' ? '지금은 방장만 조작할 수 있어요.' : '방장이 내 조작을 제한했어요.'); return; } send({ t: state.playing ? 'pause' : 'play', pos: pos() }); };
   const seekBy = (d) => { if (state && state.videoId) send({ t: 'seek', pos: Math.min(Math.max(0, pos() + d), dur() || 1e9) }); };
   $('btnPlay').onclick = togglePlay;
   $('shield').onclick = togglePlay;
@@ -408,6 +434,42 @@ aside{border-left:1px solid var(--line);background:var(--panel);display:flex;fle
   setInterval(updateUI, 250);
   setInterval(() => send({ t: 'ping' }), 4000); // 주기적 재동기화
 
+  /* ---------- 방장 / 권한 ---------- */
+  const selfInfo = () => (state && me ? state.members.find((x) => x.id === me.id) : null);
+  const iAmHost = () => !!(selfInfo() && selfInfo().host);
+  const canCtl = () => { const s = selfInfo(); return !!s && (s.host || (state.controlMode === 'all' && !s.locked)); };
+  const canChat = () => { const s = selfInfo(); return !!s && (s.host || !s.muted); };
+  function applyPerms() {
+    if (!state) return;
+    const ctl = canCtl();
+    ['btnPlay', 'btnBack', 'btnFwd', 'seek', 'btnNext'].forEach((id) => { $(id).disabled = !ctl; $(id).classList.toggle('off', !ctl); });
+    $('addForm').classList.toggle('off', !ctl); $('url').disabled = !ctl;
+    $('shield').classList.toggle('off', !ctl);
+    const chat = canChat();
+    $('chatInput').disabled = !chat;
+    $('chatInput').placeholder = chat ? '메시지 입력 후 Enter' : '방장이 채팅을 금지했어요';
+    document.querySelectorAll('#chatForm button').forEach((b) => (b.disabled = !chat));
+    // 조작 권한 표시/전환
+    const mb = $('modeBox'); mb.textContent = '';
+    if (iAmHost()) {
+      const b = document.createElement('button'); b.className = state.controlMode === 'host' ? 'on' : '';
+      b.textContent = '조작 권한: ' + (state.controlMode === 'host' ? '방장만' : '모두');
+      b.title = '눌러서 전환';
+      b.onclick = () => send({ t: 'mode', mode: state.controlMode === 'host' ? 'all' : 'host' });
+      mb.append(b);
+    } else if (state.controlMode === 'host') mb.textContent = '🔒 지금은 방장만 조작할 수 있어요';
+  }
+  function modBtn(label, title, onClick, confirmText) {
+    const b = document.createElement('button'); b.textContent = label; b.title = title;
+    if (!confirmText) { b.onclick = onClick; return b; }
+    b.onclick = () => { // 실수 방지: 한 번 더 눌러야 실행
+      if (b.classList.contains('warn')) { onClick(); return; }
+      b.classList.add('warn'); b.textContent = confirmText;
+      setTimeout(() => { b.classList.remove('warn'); b.textContent = label; }, 3000);
+    };
+    return b;
+  }
+
   function renderMembers() {
     const box = $('members'); box.textContent = '';
     peers.clear();
@@ -417,7 +479,20 @@ aside{border-left:1px solid var(--line);background:var(--panel);display:flex;fle
       const dot = document.createElement('span'); dot.className = 'dot'; dot.style.background = m.color;
       const nm = document.createElement('span'); nm.textContent = m.name;
       row.append(dot, nm);
+      if (m.host) { const c = document.createElement('span'); c.className = 'badge'; c.textContent = '👑'; c.title = '방장'; row.append(c); }
       if (me && m.id === me.id) { const t = document.createElement('span'); t.className = 'me'; t.textContent = '(나)'; row.append(t); }
+      if (m.muted) { const c = document.createElement('span'); c.className = 'badge'; c.textContent = '🔇'; c.title = '채팅 금지됨'; row.append(c); }
+      if (m.locked) { const c = document.createElement('span'); c.className = 'badge'; c.textContent = '🔒'; c.title = '조작 금지됨'; row.append(c); }
+      if (iAmHost() && me && m.id !== me.id) {
+        const mods = document.createElement('div'); mods.className = 'mods';
+        mods.append(
+          modBtn(m.muted ? '🔊' : '🔇', m.muted ? '채팅 허용' : '채팅 금지', () => send({ t: 'mod', action: m.muted ? 'unmute' : 'mute', id: m.id })),
+          modBtn(m.locked ? '🔓' : '🔒', m.locked ? '조작 허용' : '조작 금지', () => send({ t: 'mod', action: m.locked ? 'unlock' : 'lock', id: m.id })),
+          modBtn('👑', '방장 넘기기', () => send({ t: 'mod', action: 'transfer', id: m.id }), '넘길까요?'),
+          modBtn('🚪', '강퇴', () => send({ t: 'mod', action: 'kick', id: m.id }), '강퇴?')
+        );
+        row.append(mods);
+      }
       box.append(row);
     });
     $('memCount').textContent = state.members.length + '/4';
@@ -429,7 +504,7 @@ aside{border-left:1px solid var(--line);background:var(--panel);display:flex;fle
     if (!state.queue.length) { const n = document.createElement('div'); n.className = 'none'; n.textContent = '대기열이 비어 있어요.'; box.append(n); return; }
     const last = state.queue.length - 1;
     state.queue.forEach((q, idx) => {
-      const row = document.createElement('div'); row.className = 'q'; row.draggable = true;
+      const row = document.createElement('div'); row.className = 'q'; row.draggable = canCtl();
       row.addEventListener('dragstart', (e) => {
         dragQid = q.qid; row.classList.add('drag');
         try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', q.qid); } catch {}
@@ -449,12 +524,12 @@ aside{border-left:1px solid var(--line);background:var(--panel);display:flex;fle
       const by = document.createElement('div'); by.className = 'by'; by.textContent = q.by + ' 님이 추가';
       meta.append(ti, by);
       const acts = document.createElement('div'); acts.className = 'acts';
-      const up = document.createElement('button'); up.textContent = '▲'; up.title = '위로'; up.disabled = idx === 0;
+      const up = document.createElement('button'); up.textContent = '▲'; up.title = '위로'; up.disabled = idx === 0 || !canCtl();
       up.onclick = () => send({ t: 'reorder', qid: q.qid, to: idx - 1 });
-      const dn = document.createElement('button'); dn.textContent = '▼'; dn.title = '아래로'; dn.disabled = idx === last;
+      const dn = document.createElement('button'); dn.textContent = '▼'; dn.title = '아래로'; dn.disabled = idx === last || !canCtl();
       dn.onclick = () => send({ t: 'reorder', qid: q.qid, to: idx + 1 });
       acts.append(up, dn);
-      const x = document.createElement('button'); x.className = 'rm'; x.textContent = '✕'; x.title = '삭제'; x.onclick = () => send({ t: 'dequeue', qid: q.qid });
+      const x = document.createElement('button'); x.className = 'rm'; x.textContent = '✕'; x.title = '삭제'; x.onclick = () => send({ t: 'dequeue', qid: q.qid }); x.disabled = !canCtl();
       row.append(grip, img, meta, acts, x); box.append(row);
     });
   }
@@ -469,10 +544,14 @@ aside{border-left:1px solid var(--line);background:var(--panel);display:flex;fle
   function addChat(c, quiet) {
     const box = $('msgs');
     const stick = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
-    const row = document.createElement('div'); row.className = 'm';
-    const nm = document.createElement('b'); nm.style.color = c.color; nm.textContent = c.name;
-    const tx = document.createElement('span'); tx.textContent = c.text;
-    row.append(nm, tx); box.append(row);
+    const row = document.createElement('div'); row.className = 'm' + (c.system ? ' sys' : '');
+    if (c.system) { row.textContent = c.text; }
+    else {
+      const nm = document.createElement('b'); nm.style.color = c.color; nm.textContent = c.name;
+      const tx = document.createElement('span'); tx.textContent = c.text;
+      row.append(nm, tx);
+    }
+    box.append(row);
     while (box.children.length > 100) box.firstChild.remove();
     if (stick || (me && c.id === me.id) || quiet) box.scrollTop = box.scrollHeight;
   }
