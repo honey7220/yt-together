@@ -242,16 +242,21 @@ aside{border-left:1px solid var(--line);background:var(--panel);display:flex;fle
   }
 
   /* ---------- 유튜브 플레이어 ---------- */
+  function noCaptions() {
+    try { player.unloadModule('captions'); player.unloadModule('cc'); } catch {}
+  }
   function loadYT() {
     const s = document.createElement('script');
     s.src = 'https://www.youtube.com/iframe_api';
     document.head.appendChild(s);
     window.onYouTubeIframeAPIReady = () => {
       player = new YT.Player('player', {
-        playerVars: { controls: 0, disablekb: 1, rel: 0, playsinline: 1, modestbranding: 1, iv_load_policy: 3, fs: 0 },
+        playerVars: { controls: 0, disablekb: 1, rel: 0, playsinline: 1, modestbranding: 1, iv_load_policy: 3, cc_load_policy: 0, fs: 0 },
         events: {
           onReady: () => { ytReady = true; player.setVolume(+$('vol').value); if (state) applyState(state, true); },
           onStateChange: (e) => {
+            // 자막은 항상 끈다 (유튜브 계정/영상 설정으로 자동 켜지는 경우 포함)
+            if (e.data === YT.PlayerState.PLAYING || e.data === YT.PlayerState.BUFFERING) noCaptions();
             if (e.data === YT.PlayerState.ENDED && curVideo) send({ t: 'ended', videoId: curVideo });
           },
         },
