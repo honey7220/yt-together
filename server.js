@@ -4,7 +4,9 @@ const path = require('path');
 const { WebSocketServer } = require('ws');
 
 const PORT = process.env.PORT || 3000;
-const MAX_MEMBERS = 4;
+const MAX_MEMBERS = 4; // 방 최대 인원의 상한 (방마다 더 작게 정할 수 있음)
+// 영상 ID: 유튜브(11자) 또는 넷플릭스(숫자)
+const VID_RE = /^([\w-]{11}|\d{5,12})$/;
 const INDEX = path.join(__dirname, 'index.html');
 const COLORS = ['#ff5a5f', '#2bb673', '#3b82f6', '#f5a623'];
 
@@ -22,9 +24,10 @@ const wss = new WebSocketServer({ server });
 /** rooms: code -> { videoId, playing, pos, at, queue[], members: Map<ws, {id,name,color}> } */
 const rooms = new Map();
 
+const room_max_label = (c) => (rooms.get(c) ? rooms.get(c).max : MAX_MEMBERS);
 function getRoom(code) {
   if (!rooms.has(code)) {
-    rooms.set(code, { videoId: null, playing: false, pos: 0, at: Date.now(), queue: [], chat: [], members: new Map(), seq: 0,
+    rooms.set(code, { max: MAX_MEMBERS, videoId: null, playing: false, pos: 0, at: Date.now(), queue: [], chat: [], members: new Map(), seq: 0,
       hostToken: null, controlMode: 'all', perm: new Map(), banned: new Set() });
   }
   return rooms.get(code);
@@ -82,9 +85,11 @@ wss.on('connection', (ws) => {
       code = String(m.room || '').toLowerCase().replace(/[^a-z0-9가-힣-]/g, '').slice(0, 24);
       if (!code) return send(ws, { t: 'error', msg: '방 코드가 올바르지 않아요.' });
       room = getRoom(code);
-      if (room.members.size >= MAX_MEMBERS) {
+      // 방을 처음 만드는 사람이 최대 인원을 정할 수 있다 (1~4)
+      if (room.members.size === 0 && Number.isInteger(m.max)) room.max = Math.min(Math.max(m.max, 1), MAX_MEMBERS);
+      if (room.members.size >= room.max) {
         room = null;
-        return send(ws, { t: 'error', msg: `이 방은 가득 찼어요 (최대 ${MAX_MEMBERS}명).`, full: true });
+        return send(ws, { t: 'error', msg: `이 방은 가득 찼어요 (최대 ${room_max_label(code)}명).`, full: true });
       }
       const token = String(m.token || '').slice(0, 64) || Math.random().toString(36).slice(2);
       if (room.banned.has(token)) {
@@ -111,12 +116,12 @@ wss.on('connection', (ws) => {
       case 'pause': r.pos = typeof m.pos === 'number' ? m.pos : curPos(r); r.playing = false; r.at = Date.now(); pushState(r, me, '일시정지'); break;
       case 'seek': r.pos = Math.max(0, Number(m.pos) || 0); r.at = Date.now(); pushState(r, me, '탐색'); break;
       case 'load': {
-        if (!/^[\w-]{11}$/.test(m.videoId || '')) return;
+        if (!VID_RE.test(m.videoId || '')) return;
         r.videoId = m.videoId; r.pos = 0; r.playing = true; r.at = Date.now();
         pushState(r, me, '영상 재생'); break;
       }
       case 'enqueue': {
-        if (!/^[\w-]{11}$/.test(m.videoId || '')) return;
+        if (!VID_RE.test(m.videoId || '')) return;
         if (r.queue.length >= 50) return;
         const item = { qid: Math.random().toString(36).slice(2, 8), videoId: m.videoId, title: String(m.title || '').slice(0, 100), by: me.name };
         if (!r.videoId) { r.videoId = item.videoId; r.pos = 0; r.playing = true; r.at = Date.now(); }
